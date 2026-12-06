@@ -20,7 +20,7 @@ jobs:
           test -f hushlsp/app/build.gradle || test -f hushlsp/app/build.gradle.kts
 
       - name: Set up Java
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
@@ -43,28 +43,30 @@ jobs:
           p = Path("app/src/main/java/io/hushlsp/hooks/Features5.java")
           s = p.read_text()
 
-          package_end = s.find(";")
-          if package_end == -1:
-              raise SystemExit("Could not find Java package declaration")
+          wrong = "import de.robv.android.xposed.AndroidAppHelper;"
+          correct = "import android.app.AndroidAppHelper;"
 
-          import_line = "import de.robv.android.xposed.AndroidAppHelper;"
+          s = s.replace(wrong, "")
 
-          if import_line not in s:
+          if correct not in s:
+              package_end = s.find(";")
+              if package_end < 0:
+                  raise SystemExit("Java package declaration not found")
+
               s = (
                   s[:package_end + 1]
                   + "\n\n"
-                  + import_line
+                  + correct
                   + s[package_end + 1:]
               )
 
-          lines = s.splitlines()
-          lines = [
-              line for line in lines
+          s = "\n".join(
+              line for line in s.splitlines()
               if "blurBehindRadius" not in line
-          ]
+          ) + "\n"
 
-          p.write_text("\n".join(lines) + "\n")
-          print("Features5.java compatibility fixes applied.")
+          p.write_text(s)
+          print("Features5.java fixes applied successfully.")
           PY
 
       - name: Build debug APK
