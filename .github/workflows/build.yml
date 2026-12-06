@@ -1,86 +1,441 @@
-
-name: Build APK
+name: Build HushFeed LSPosed
 
 on:
-  push:
   workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Extract Android project
+      - name: Generate project tree
         run: |
-          unzip -q hushlsp-backup-before-nexalloy-core.zip -d .
-          test -f hushlsp/settings.gradle || test -f hushlsp/settings.gradle.kts
-          test -f hushlsp/app/build.gradle || test -f hushlsp/app/build.gradle.kts
+          set -euo pipefail
+          mkdir -p app/src/main/assets
+          mkdir -p app/src/main/res/values
+          mkdir -p app/src/main/java/com/hushfeed/lsposed/core
+          mkdir -p app/src/main/java/com/hushfeed/lsposed/features
+          mkdir -p app/src/main/java/com/hushfeed/lsposed/ui
+          mkdir -p docs
 
-      - name: Set up Java
-        uses: actions/setup-java@v5
-        with:
-          distribution: temurin
-          java-version: 17
+          cat > settings.gradle.kts <<'EOF_HF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+                  maven("https://api.xposed.info/")
+              }
+          }
+          rootProject.name = "HushFeedLSPosed"
+          include(":app")
+          EOF_HF
 
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: 8.7
+          cat > build.gradle.kts <<'EOF_HF'
+          plugins {
+              id("com.android.application") version "8.7.0" apply false
+              id("org.jetbrains.kotlin.android") version "2.0.21" apply false
+          }
+          EOF_HF
 
-      - name: Generate catalog
-        working-directory: hushlsp
-        run: python3 tools/gen_catalog.py
+          cat > gradle.properties <<'EOF_HF'
+          org.gradle.jvmargs=-Xmx2048m -Dfile.encoding=UTF-8
+          android.useAndroidX=true
+          kotlin.code.style=official
+          EOF_HF
 
-      - name: Fix Java compilation errors
-        working-directory: hushlsp
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
+          cat > app/build.gradle.kts <<'EOF_HF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
 
-          p = Path("app/src/main/java/io/hushlsp/hooks/Features5.java")
-          s = p.read_text()
+          android {
+              namespace = "com.hushfeed.lsposed"
+              compileSdk = 35
 
-          wrong = "import de.robv.android.xposed.AndroidAppHelper;"
-          correct = "import android.app.AndroidAppHelper;"
+              defaultConfig {
+                  applicationId = "com.hushfeed.lsposed"
+                  minSdk = 26
+                  targetSdk = 35
+                  versionCode = 1
+                  versionName = "1.0.0-hf86"
+              }
 
-          s = s.replace(wrong, "")
+              buildTypes {
+                  release {
+                      isMinifyEnabled = false
+                      proguardFiles(
+                          getDefaultProguardFile("proguard-android-optimize.txt"),
+                          "proguard-rules.pro"
+                      )
+                  }
+              }
 
-          if correct not in s:
-              package_end = s.find(";")
-              if package_end < 0:
-                  raise SystemExit("Java package declaration not found")
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = "17" }
+          }
 
-              s = (
-                  s[:package_end + 1]
-                  + "\n\n"
-                  + correct
-                  + s[package_end + 1:]
+          dependencies {
+              compileOnly("de.robv.android.xposed:api:82")
+              implementation("androidx.annotation:annotation:1.9.1")
+          }
+          EOF_HF
+
+          cat > app/proguard-rules.pro <<'EOF_HF'
+          -keep class com.hushfeed.lsposed.HushFeedModule { *; }
+          -keepclassmembers class * {
+              @de.robv.android.xposed.* <methods>;
+          }
+          EOF_HF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF_HF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application
+                  android:label="HushFeed LSPosed"
+                  android:icon="@android:drawable/sym_def_app_icon"
+                  android:theme="@android:style/Theme.DeviceDefault.DayNight">
+                  <activity
+                      android:name=".ui.SettingsActivity"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+                  <meta-data android:name="xposedmodule" android:value="true" />
+                  <meta-data
+                      android:name="xposeddescription"
+                      android:value="HushFeed runtime port for TikTok 48.0.4 (2024800040)" />
+                  <meta-data android:name="xposedminversion" android:value="82" />
+                  <meta-data
+                      android:name="xposedscope"
+                      android:resource="@array/xposed_scope" />
+              </application>
+          </manifest>
+          EOF_HF
+
+          cat > app/src/main/assets/xposed_init <<'EOF_HF'
+          com.hushfeed.lsposed.HushFeedModule
+          EOF_HF
+
+          cat > app/src/main/res/values/arrays.xml <<'EOF_HF'
+          <resources>
+              <string-array name="xposed_scope">
+                  <item>com.zhiliaoapp.musically</item>
+              </string-array>
+          </resources>
+          EOF_HF
+
+          cat > app/src/main/java/com/hushfeed/lsposed/core/Feature.kt <<'EOF_HF'
+          package com.hushfeed.lsposed.core
+
+          enum class FeatureCategory(val label: String) {
+              DOWNLOADS("Downloads"),
+              PRIVACY("Privacy"),
+              FEED("Feed"),
+              INTERFACE("Interface and UI"),
+              COMMENTS("Comments"),
+              MEDIA("Media"),
+              ADVANCED("Advanced"),
+              OTHER("Other")
+          }
+
+          enum class ImplementationStatus {
+              RUNTIME_IMPLEMENTED,
+              REQUIRES_APK_PATCH,
+              REQUIRES_RESOURCE_PATCH,
+              NOT_YET_PORTED
+          }
+
+          data class Feature(
+              val id: String,
+              val name: String,
+              val description: String,
+              val category: FeatureCategory,
+              val defaultValue: Boolean = false,
+              val status: ImplementationStatus = ImplementationStatus.NOT_YET_PORTED,
+              val unsupportedReason: String? = null,
+              val hookInstaller: ((HookContext) -> Unit)? = null
+          )
+          EOF_HF
+
+          cat > app/src/main/java/com/hushfeed/lsposed/core/HookContext.kt <<'EOF_HF'
+          package com.hushfeed.lsposed.core
+
+          class HookContext(
+              val classLoader: ClassLoader,
+              val settings: SettingsStore
+          )
+          EOF_HF
+
+          cat > app/src/main/java/com/hushfeed/lsposed/core/Logger.kt <<'EOF_HF'
+          package com.hushfeed.lsposed.core
+
+          import android.util.Log
+          import de.robv.android.xposed.XposedBridge
+
+          object Logger {
+              private const val TAG = "HushFeedLSPosed"
+
+              fun i(message: String) {
+                  Log.i(TAG, message)
+                  runCatching { XposedBridge.log("[$TAG] $message") }
+              }
+
+              fun e(message: String, throwable: Throwable? = null) {
+                  Log.e(TAG, message, throwable)
+                  runCatching {
+                      XposedBridge.log("[$TAG] ERROR: $message\n${throwable?.stackTraceToString()}")
+                  }
+              }
+          }
+          EOF_HF
+
+          cat > app/src/main/java/com/hushfeed/lsposed/core/SettingsStore.kt <<'EOF_HF'
+          package com.hushfeed.lsposed.core
+
+          import android.content.Context
+          import android.content.SharedPreferences
+          import de.robv.android.xposed.XSharedPreferences
+
+          class SettingsStore(context: Context? = null) {
+
+              private val prefs: SharedPreferences = if (context != null) {
+                  context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+              } else {
+                  XSharedPreferences(MODULE_PACKAGE, PREFS_NAME).apply { reload() }
+              }
+
+              fun isEnabled(featureId: String, defaultValue: Boolean): Boolean =
+                  prefs.getBoolean(featureId, defaultValue)
+
+              fun setEnabled(featureId: String, enabled: Boolean) {
+                  prefs.edit().putBoolean(featureId, enabled).apply()
+              }
+
+              companion object {
+                  const val MODULE_PACKAGE = "com.hushfeed.lsposed"
+                  const val PREFS_NAME = "hushfeed_settings"
+              }
+          }
+          EOF_HF
+
+          cat > app/src/main/java/com/hushfeed/lsposed/core/HookEngine.kt <<'EOF_HF'
+          package com.hushfeed.lsposed.core
+
+          import de.robv.android.xposed.XC_MethodHook
+          import de.robv.android.xposed.XposedBridge
+          import java.lang.reflect.Member
+
+          object HookEngine {
+              private val installed = mutableSetOf<String>()
+
+              @Synchronized
+              fun install(key: String, member: Member, callback: XC_MethodHook) {
+                  if (key in installed) return
+                  runCatching {
+                      XposedBridge.hookMethod(member, callback)
+                      installed += key
+                      Logger.i("Hook installed: $key")
+                  }.onFailure {
+                      Logger.e("Hook failed: $key", it)
+                  }
+              }
+
+              @Synchronized
+              fun installAll(owner: Class<*>, methodName: String, callback: XC_MethodHook) {
+                  owner.declaredMethods
+                      .filter { it.name == methodName }
+                      .forEach { method ->
+                          val key = "${owner.name}#${method.name}(${method.parameterTypes.joinToString { it.name }})"
+                          install(key, method, callback)
+                      }
+              }
+          }
+          EOF_HF
+
+          cat > app/src/main/java/com/hushfeed/lsposed/core/FeatureRegistry.kt <<'EOF_HF'
+          package com.hushfeed.lsposed.core
+
+          import com.hushfeed.lsposed.features.GenericHooks
+
+          object FeatureRegistry {
+
+              val features: List<Feature> = listOf(
+                  Feature("turn_off_haptics", "Turn off haptics",
+                      "Stops TikTok's tap/hold vibrations. Keyboard and system vibrations stay.",
+                      FeatureCategory.INTERFACE, status = ImplementationStatus.RUNTIME_IMPLEMENTED,
+                      hookInstaller = { ctx -> GenericHooks.turnOffHaptics(ctx) }),
+                  Feature("block_installed_app_scanning", "Block installed app scanning",
+                      "Returns an empty list when TikTok asks which apps are installed.",
+                      FeatureCategory.PRIVACY, status = ImplementationStatus.RUNTIME_IMPLEMENTED,
+                      hookInstaller = { ctx -> GenericHooks.blockInstalledAppScanning(ctx) }),
+                  Feature("block_clipboard_reading", "Block clipboard reading",
+                      "Prevents TikTok from reading the clipboard.",
+                      FeatureCategory.PRIVACY, status = ImplementationStatus.RUNTIME_IMPLEMENTED,
+                      hookInstaller = { ctx -> GenericHooks.blockClipboardReading(ctx) }),
+                  Feature("spoof_advertising_id", "Spoof advertising ID",
+                      "Gives TikTok a zeroed advertising ID with limit-ad-tracking enabled.",
+                      FeatureCategory.PRIVACY, status = ImplementationStatus.RUNTIME_IMPLEMENTED,
+                      hookInstaller = { ctx -> GenericHooks.spoofAdvertisingId(ctx) }),
+                  Feature("trust_user_certificates", "Trust user certificates",
+                      "Lets TikTok trust user-installed CAs. Test phones only.",
+                      FeatureCategory.ADVANCED, status = ImplementationStatus.RUNTIME_IMPLEMENTED,
+                      hookInstaller = { ctx -> GenericHooks.trustUserCertificates(ctx) }),
+                  Feature("allow_screen_capture", "Allow screenshots and screen recording",
+                      "Removes FLAG_SECURE from TikTok windows.",
+                      FeatureCategory.PRIVACY, status = ImplementationStatus.RUNTIME_IMPLEMENTED,
+                      hookInstaller = { ctx -> GenericHooks.allowScreenCapture(ctx) }),
+                  Feature("disable_telemetry", "Disable telemetry",
+                      "No-ops Firebase Analytics, AppsFlyer and Facebook App Events logging.",
+                      FeatureCategory.PRIVACY, status = ImplementationStatus.RUNTIME_IMPLEMENTED,
+                      hookInstaller = { ctx -> GenericHooks.disableTelemetry(ctx) }),
+                  Feature("block_suggested_video_notifications", "Block suggested video notifications",
+                      "Drops 'Videos you might like' notifications.",
+                      FeatureCategory.PRIVACY, defaultValue = true,
+                      status = ImplementationStatus.RUNTIME_IMPLEMENTED,
+                      hookInstaller = { ctx -> GenericHooks.blockSuggestedVideoNotifications(ctx) }),
+                  Feature("copy_comments_without_username", "Copy comments without username",
+                      "Strips a leading '@username:' from copied comment text.",
+                      FeatureCategory.COMMENTS, defaultValue = true,
+                      status = ImplementationStatus.RUNTIME_IMPLEMENTED,
+                      hookInstaller = { ctx -> GenericHooks.copyCommentsWithoutUsername(ctx) }),
+                  Feature("block_location", "Block location",
+                      "Returns no location and ignores location update requests.",
+                      FeatureCategory.PRIVACY, status = ImplementationStatus.RUNTIME_IMPLEMENTED,
+                      hookInstaller = { ctx -> GenericHooks.blockLocation(ctx) }),
+                  Feature("disable_screen_transitions", "Turn off screen transitions",
+                      "Suppresses TikTok's activity transition animations.",
+                      FeatureCategory.INTERFACE, status = ImplementationStatus.RUNTIME_IMPLEMENTED,
+                      hookInstaller = { ctx -> GenericHooks.disableScreenTransitions(ctx) }),
+
+                  Feature("downloads", "Downloads",
+                      "Save videos/photos without watermark.",
+                      FeatureCategory.DOWNLOADS, defaultValue = true,
+                      unsupportedReason = "Requires mapping TikTok's download pipeline in 48.0.4."),
+                  Feature("hide_feed_ads", "Hide feed ads",
+                      "Removes ads, Shop, LIVE and promoted posts.",
+                      FeatureCategory.FEED,
+                      unsupportedReason = "Requires TikTok feed model fingerprints."),
+                  Feature("comment_tools", "Comment tools",
+                      "Filter comments by words and accounts.",
+                      FeatureCategory.COMMENTS,
+                      unsupportedReason = "Requires TikTok comment list fingerprints."),
+                  Feature("stop_video_looping", "Stop video looping",
+                      "Stops a video at its end instead of replaying it.",
+                      FeatureCategory.MEDIA,
+                      unsupportedReason = "Requires TikTok player state fingerprints."),
+                  Feature("use_system_font", "Use system font",
+                      "Replaces TikTok's bundled fonts with the system font.",
+                      FeatureCategory.INTERFACE,
+                      status = ImplementationStatus.REQUIRES_RESOURCE_PATCH,
+                      unsupportedReason = "Fonts are resolved at resource-load time; runtime override is unreliable."),
+                  Feature("amoled_dark_theme", "AMOLED dark theme",
+                      "Makes dark-mode backgrounds pure black.",
+                      FeatureCategory.INTERFACE,
+                      status = ImplementationStatus.REQUIRES_RESOURCE_PATCH,
+                      unsupportedReason = "Requires color resource replacement."),
+                  Feature("custom_launcher_icon", "Custom launcher icon",
+                      "Themed or user-picked launcher icon.",
+                      FeatureCategory.INTERFACE,
+                      status = ImplementationStatus.REQUIRES_RESOURCE_PATCH,
+                      unsupportedReason = "Launcher icon is a manifest/resource artifact."),
+                  Feature("block_p2p_video_relay", "Block P2P video relay",
+                      "Removes TikTok's P2P relay files.",
+                      FeatureCategory.ADVANCED,
+                      status = ImplementationStatus.REQUIRES_APK_PATCH,
+                      unsupportedReason = "P2P native libraries must be removed at APK-patching time.")
               )
 
-          s = "\n".join(
-              line for line in s.splitlines()
-              if "blurBehindRadius" not in line
-          ) + "\n"
+              fun byId(id: String): Feature? = features.firstOrNull { it.id == id }
+          }
+          EOF_HF
 
-          p.write_text(s)
-          print("Features5.java fixes applied successfully.")
-          PY
+          cat > app/src/main/java/com/hushfeed/lsposed/features/GenericHooks.kt <<'EOF_HF'
+          package com.hushfeed.lsposed.features
 
-      - name: Build debug APK
-        working-directory: hushlsp
-        run: gradle :app:assembleDebug --stacktrace
+          import android.app.Activity
+          import android.app.Notification
+          import android.app.NotificationManager
+          import android.content.ClipData
+          import android.content.ClipboardManager
+          import android.content.pm.PackageManager
+          import android.location.LocationManager
+          import android.os.Vibrator
+          import android.view.View
+          import android.view.Window
+          import android.view.WindowManager
+          import com.hushfeed.lsposed.core.HookContext
+          import com.hushfeed.lsposed.core.HookEngine
+          import com.hushfeed.lsposed.core.Logger
+          import de.robv.android.xposed.XC_MethodHook
+          import java.security.cert.X509Certificate
+          import javax.net.ssl.SSLContext
+          import javax.net.ssl.TrustManager
+          import javax.net.ssl.X509TrustManager
 
-      - name: Verify APK
-        run: |
-          find hushlsp/app/build/outputs/apk/debug \
-            -maxdepth 1 -type f -name '*.apk' -print -quit | grep -q .
+          object GenericHooks {
 
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: HushLSP-debug-apk
-          path: hushlsp/app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
+              fun turnOffHaptics(ctx: HookContext) {
+                  HookEngine.installAll(View::class.java, "performHapticFeedback", object : XC_MethodHook() {
+                      override fun beforeHookedMethod(param: MethodHookParam) { param.result = false }
+                  })
+                  HookEngine.installAll(Vibrator::class.java, "vibrate", object : XC_MethodHook() {
+                      override fun beforeHookedMethod(param: MethodHookParam) { param.result = null }
+                  })
+              }
+
+              fun disableScreenTransitions(ctx: HookContext) {
+                  HookEngine.installAll(Activity::class.java, "overridePendingTransition", object : XC_MethodHook() {
+                      override fun beforeHookedMethod(param: MethodHookParam) { param.result = null }
+                  })
+              }
+
+              fun blockInstalledAppScanning(ctx: HookContext) {
+                  val pm = PackageManager::class.java
+                  listOf("getInstalledPackages", "getInstalledApplications").forEach { name ->
+                      HookEngine.installAll(pm, name, object : XC_MethodHook() {
+                          override fun afterHookedMethod(param: MethodHookParam) {
+                              if (param.result is List<*>) param.result = emptyList<Any>()
+                          }
+                      })
+                  }
+                  HookEngine.installAll(pm, "getPackagesForUid", object : XC_MethodHook() {
+                      override fun afterHookedMethod(param: MethodHookParam) {
+                          if (param.result is Array<*>) param.result = emptyArray<String>()
+                      }
+                  })
+              }
+
+              fun blockClipboardReading(ctx: HookContext) {
+                  val cm = ClipboardManager::class.java
+                  HookEngine.installAll(cm, "getPrimaryClip", object : XC_MethodHook() {
+                      override fun afterHookedMethod(param: MethodHookParam) { param.result = null }
+                  })
+                  HookEngine.installAll(cm, "getText", object : XC_MethodHook() {
+                      override fun afterHookedMethod(param: MethodHookParam) { param.result = null }
+                  })
+                  HookEngine.installAll(cm, "hasPrimaryClip", object : XC_MethodHook() {
+                      override fun afterHookedMethod(param: MethodHookParam) { param.result = false }
+                  })
+              }
+
+              fun spoofAdvert
