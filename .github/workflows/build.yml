@@ -802,10 +802,9 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
-
-      - name: Install SDK components
-        run: |
-          yes | sdkmanager "platforms;android-35" "build-tools;35.0.0" > /dev/null
+        with:
+          packages: ''
+          accept-android-sdk-licenses: true
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -815,24 +814,10 @@ jobs:
       - name: Build debug APK
         run: gradle :app:assembleDebug --stacktrace --no-daemon
 
-      - name: Package source tree
-        run: |
-          zip -r HushFeedLSPosed-source.zip . \
-            -x '.git/*' -x 'app/build/*' -x '.gradle/*' > /dev/null
-          ls -la HushFeedLSPosed-source.zip
-
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
           name: HushFeedLSPosed-APK
           path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 30
-
-      - name: Upload source bundle
-        uses: actions/upload-artifact@v4
-        with:
-          name: HushFeedLSPosed-Source
-          path: HushFeedLSPosed-source.zip
           if-no-files-found: error
           retention-days: 30
