@@ -41,11 +41,28 @@ jobs:
         with:
           gradle-version: '8.9'
 
+      
+      - name: Extract project source
+        run: |
+          unzip -q hushgram-lsposed.zip -d extracted
+          PROJECT_DIR=$(find extracted -type f -name settings.gradle -printf '%h\n' | head -n 1)
+
+          if [ -z "$PROJECT_DIR" ]; then
+            echo "ERROR: settings.gradle not found in ZIP"
+            find extracted -maxdepth 4 -type f
+            exit 1
+          fi
+
+          cp -a "$PROJECT_DIR"/. .
+
       - name: Check project
         run: |
-          ls -la
           test -f settings.gradle
           test -f app/build.gradle
+          test -f app/src/main/AndroidManifest.xml
+          echo "Project structure verified"
+          ls -la
+
 
       - name: Fetch GPL license
         run: |
