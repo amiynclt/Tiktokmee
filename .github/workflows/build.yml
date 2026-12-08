@@ -14,41 +14,41 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      
-      - name: Locate project and preserve source fix
+      - name: Extract and locate project
         shell: bash
         run: |
           set -euo pipefail
 
-          SOURCE_PATH="hushgram-lsposed/app/src/main/java/io/hushgram/lsposed/hook/ReelWatchHistoryFeature.java"
-          BACKUP="$RUNNER_TEMP/ReelWatchHistoryFeature.java"
-
-          if [ -f "$SOURCE_PATH" ]; then
-            cp "$SOURCE_PATH" "$BACKUP"
-            echo "Found corrected source in repository."
-          elif [ -f "ReelWatchHistoryFeature.java" ]; then
-            cp "ReelWatchHistoryFeature.java" "$BACKUP"
-            echo "Found corrected source at repository root."
-          fi
-
-          if [ -f hushgram-lsposed.zip ]; then
-            unzip -q -o hushgram-lsposed.zip
-            echo "PROJECT_DIR=hushgram-lsposed" >> "$GITHUB_ENV"
-          elif [ -f settings.gradle ] || [ -f settings.gradle.kts ]; then
-            echo "PROJECT_DIR=." >> "$GITHUB_ENV"
-          else
-            echo "Project not found."
+          if [ ! -f hushgram-lsposed.zip ]; then
+            echo "ERROR: hushgram-lsposed.zip is missing from repository root."
+            find . -maxdepth 3 -type f
             exit 1
           fi
 
-          if [ -f "$BACKUP" ]; then
-            cp "$BACKUP" "$SOURCE_PATH"
-            echo "Corrected ReelWatchHistoryFeature.java restored."
-          else
-            echo "ERROR: Corrected Java source not found."
+          unzip -q -o hushgram-lsposed.zip
+
+          PROJECT_DIR="hushgram-lsposed"
+
+          if [ ! -f "$PROJECT_DIR/settings.gradle" ] && [ ! -f "$PROJECT_DIR/settings.gradle.kts" ]; then
+            echo "ERROR: Gradle project not found after extraction."
+            find . -maxdepth 4 -type f | head -200
             exit 1
           fi
 
+          SOURCE="$PROJECT_DIR/app/src/main/java/io/hushgram/lsposed/hook/ReelWatchHistoryFeature.java"
+
+          if [ ! -f "$SOURCE" ]; then
+            echo "ERROR: ReelWatchHistoryFeature.java missing from ZIP."
+            exit 1
+          fi
+
+          if grep -q 'seed.getClassData()' "$SOURCE"; then
+            echo "ERROR: Old DexKit API call still exists."
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Project and corrected source found."
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
